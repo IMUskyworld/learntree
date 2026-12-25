@@ -6,6 +6,7 @@
  */
 
 import { createTree } from "./tree.js";
+import { getLanguage } from "./i18n.js";
 
 const RAG = {
   title: "学会 RAG",
@@ -128,6 +129,127 @@ const EMPTY_TEMPLATE = {
   children: [{ t: "我到底想搞明白什么", h: "把困惑写成一个可判断真假的问句" }],
 };
 
+const RAG_EN = {
+  title: "Learn RAG",
+  rootNote: "Goal: build an evaluable retrieval-augmented QA system over a small knowledge base",
+  collapsed: ["Chunking strategy"],
+  children: [
+    {
+      t: "Document ingestion",
+      s: "doing",
+      children: [
+        {
+          t: "Parsing: pitfalls of PDF/HTML/Markdown",
+          children: [
+            { t: "Should scanned PDFs be OCR'd first", s: "done" },
+            { t: "How to drop HTML navigation during parsing", s: "done" },
+            { t: "How to keep table structure in plain text", h: "Try markdown + keep the header row" },
+          ],
+        },
+        {
+          t: "Chunking strategy",
+          children: [
+            { t: "Chunk size by characters or by tokens", s: "done" },
+            { t: "What overlap ratio to use, and why", s: "done" },
+            { t: "Recursive split by heading vs fixed windows", h: "LangChain's RecursiveCharacterTextSplitter" },
+            { t: "How to detect sentence boundaries in Chinese", a: true },
+            { t: "Should tables and code blocks be separate chunks", a: true },
+          ],
+        },
+        {
+          t: "Metadata design",
+          children: [
+            { t: "Where to store source, section and timestamp", s: "doing" },
+            { t: "How metadata narrows retrieval before similarity", h: "Filter first: the cost difference is huge" },
+          ],
+        },
+      ],
+    },
+    {
+      t: "Embeddings",
+      children: [
+        {
+          t: "Choosing an embedding model",
+          children: [
+            { t: "BGE vs m3e vs OpenAI for Chinese text", s: "done" },
+            { t: "How much to trust the MTEB leaderboard", h: "Check whether its datasets match your corpus" },
+            { t: "Is a higher dimension always better", a: true },
+          ],
+        },
+        { t: "Should query and doc share one vector space", h: "Do asymmetric retrieval prompts need prefixes" },
+        { t: "How to truncate 512+ token documents without losing key info", a: true },
+        { t: "Normalisation vs cosine/inner-product similarity", s: "done" },
+      ],
+    },
+    {
+      t: "Retrieval",
+      children: [
+        {
+          t: "Index structure",
+          children: [
+            { t: "What HNSW's M / efConstruction tune", s: "done" },
+            { t: "When IVF-PQ beats HNSW", h: "The memory-budget vs recall trade-off" },
+            { t: "Do tens of millions of vectors need distribution", a: true },
+          ],
+        },
+        { t: "Hybrid retrieval: how to fuse BM25 and vector scores", h: "RRF is a cheap starting point", s: "doing" },
+        { t: "Is reranking worth the added latency", a: true },
+      ],
+    },
+    {
+      t: "Generation",
+      children: [
+        { t: "How to place citation markers in context", s: "done" },
+        { t: "Prompting the model to refuse when retrieved context conflicts", a: true },
+        { t: "Compress or truncate when context is too long", h: "Measure the actual distribution first" },
+      ],
+    },
+    {
+      t: "Evaluation",
+      note: "The current bottleneck: no idea where to start measuring",
+      children: [
+        { t: "Label a gold set of question → relevant passage pairs", s: "todo" },
+        { t: "What Recall@k / MRR / nDCG each answer", a: true },
+        { t: "Correlation between end-to-end answer quality and retrieval metrics", h: "Do not look at retrieval metrics alone" },
+        { t: "Gap between offline evaluation and real online questions", a: true },
+      ],
+    },
+    {
+      t: "Engineering & operations",
+      children: [
+        { t: "Incremental index rebuild after document updates", s: "done" },
+        { t: "Which layer to cache: embedding, retrieval or answers", a: true },
+        { t: "How to stop one dirty record from skewing the index", h: "Schema validation at ingest + sampled human review" },
+      ],
+    },
+  ],
+};
+
+const NOTE_TO_PUBLISH_EN = {
+  title: "Turn the last three months of study notes into blog posts",
+  collapsed: [],
+  children: [
+    { t: "Inventory what is worth writing", children: [
+      { t: "List the pitfalls hit along the way", s: "done" },
+      { t: "Which pitfalls are already over-written", s: "done" },
+      { t: "Topics only I can tell from my own angle", a: true },
+    ] },
+    { t: "Writing toolchain", children: [
+      { t: "What about image hosting and screenshots", s: "doing" },
+      { t: "Code highlighting and theme", h: "The static-site generator already covers it" },
+    ] },
+    { t: "Publishing & feedback", children: [
+      { t: "How to title posts so they do not read like tutorials", a: true },
+      { t: "Should there be a feedback channel", s: "todo" },
+    ] },
+  ],
+};
+
+const EMPTY_TEMPLATE_EN = {
+  title: "(Empty tree template) Start from one confusion",
+  children: [{ t: "What exactly do I want to figure out", h: "Turn the confusion into a question with a true/false answer" }],
+};
+
 function flatten(spec) {
   return {
     title: spec.t,
@@ -170,15 +292,17 @@ function titleCollapseToIds(tree, titles) {
   return tree;
 }
 
-export function sampleTreeSpecs() {
-  return [RAG, NOTE_TO_PUBLISH, EMPTY_TEMPLATE];
+export function sampleTreeSpecs(lang = getLanguage()) {
+  return lang === "en" ? [RAG_EN, NOTE_TO_PUBLISH_EN, EMPTY_TEMPLATE_EN] : [RAG, NOTE_TO_PUBLISH, EMPTY_TEMPLATE];
 }
 
 /** 返回三棵合法树：主示例 + 一个短树 + 一个近乎空的模板。 */
-export function sampleTrees(ctx = {}) {
-  return [buildSpec(RAG, ctx), buildSpec(NOTE_TO_PUBLISH, ctx), buildSpec(EMPTY_TEMPLATE, ctx)];
+export function sampleTrees(ctx = {}, options = {}) {
+  const lang = options.lang ?? getLanguage();
+  return sampleTreeSpecs(lang).map((spec) => buildSpec(spec, ctx));
 }
 
-export function primarySampleTree(ctx = {}) {
-  return buildSpec(RAG, ctx);
+export function primarySampleTree(ctx = {}, options = {}) {
+  const lang = options.lang ?? getLanguage();
+  return buildSpec(lang === "en" ? RAG_EN : RAG, ctx);
 }

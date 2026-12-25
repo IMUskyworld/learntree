@@ -4,6 +4,8 @@
  */
 
 export const SCHEMA_VERSION = 1;
+import { t } from "./i18n.js";
+
 export const STATUSES = Object.freeze(["todo", "doing", "done"]);
 export const SOURCES = Object.freeze(["user", "ai"]);
 
@@ -70,11 +72,11 @@ function isTreeShape(value) {
 
 export function createNode(input = {}, ctx = {}) {
   const title = cleanTitle(input.title);
-  if (!title) throw new Error("节点标题不能为空");
+  if (!title) throw new Error(t("节点标题不能为空", "Node title cannot be empty"));
   const status = input.status ?? "todo";
-  if (!STATUSES.includes(status)) throw new Error(`非法状态: ${status}`);
+  if (!STATUSES.includes(status)) throw new Error(t(`非法状态: ${status}`, `Invalid status: ${status}`));
   const source = input.source ?? "user";
-  if (!SOURCES.includes(source)) throw new Error(`非法来源: ${source}`);
+  if (!SOURCES.includes(source)) throw new Error(t(`非法来源: ${source}`, `Invalid source: ${source}`));
   const children = Array.isArray(input.children)
     ? input.children.map((child) => (isNode(child) ? cloneNode(child) : createNode(child, ctx)))
     : [];
@@ -91,7 +93,7 @@ export function createNode(input = {}, ctx = {}) {
 
 export function createTree(input = {}, ctx = {}) {
   const title = cleanTitle(input.title);
-  if (!title) throw new Error("树标题不能为空");
+  if (!title) throw new Error(t("树标题不能为空", "Tree title cannot be empty"));
   const now = ctx.now ?? makeNow();
   const rootInput = input.root && typeof input.root === "object" ? input.root : {};
   const root = createNode(
@@ -257,7 +259,7 @@ export function findInconsistencies(tree) {
 
 export function addChild(tree, parentId, input, ctx = {}) {
   const parent = findNode(tree, parentId);
-  if (!parent) throw new Error(`找不到父节点: ${parentId}`);
+  if (!parent) throw new Error(t(`找不到父节点: ${parentId}`, `Parent node not found: ${parentId}`));
   const node = createNode(input, ctx);
   parent.children.push(node);
   stamp(tree);
@@ -274,9 +276,9 @@ export function appendChildren(tree, parentId, items, ctx = {}) {
 }
 
 export function removeNode(tree, nodeId) {
-  if (nodeId === tree.root.id) throw new Error("不能删除根节点");
+  if (nodeId === tree.root.id) throw new Error(t("不能删除根节点", "The root node cannot be deleted"));
   const parent = findParent(tree, nodeId);
-  if (!parent) throw new Error(`找不到节点: ${nodeId}`);
+  if (!parent) throw new Error(t(`找不到节点: ${nodeId}`, `Node not found: ${nodeId}`));
   const index = parent.children.findIndex((child) => child.id === nodeId);
   const [removed] = parent.children.splice(index, 1);
   const removedIds = new Set();
@@ -290,45 +292,45 @@ export function removeNode(tree, nodeId) {
 
 export function setStatus(tree, nodeId, status) {
   const node = findNode(tree, nodeId);
-  if (!node) throw new Error(`找不到节点: ${nodeId}`);
-  if (!STATUSES.includes(status)) throw new Error(`非法状态: ${status}`);
+  if (!node) throw new Error(t(`找不到节点: ${nodeId}`, `Node not found: ${nodeId}`));
+  if (!STATUSES.includes(status)) throw new Error(t(`非法状态: ${status}`, `Invalid status: ${status}`));
   node.status = status;
   return stamp(tree);
 }
 
 export function setTitle(tree, nodeId, title) {
   const node = findNode(tree, nodeId);
-  if (!node) throw new Error(`找不到节点: ${nodeId}`);
+  if (!node) throw new Error(t(`找不到节点: ${nodeId}`, `Node not found: ${nodeId}`));
   const cleaned = cleanTitle(title);
-  if (!cleaned) throw new Error("节点标题不能为空");
+  if (!cleaned) throw new Error(t("节点标题不能为空", "Node title cannot be empty"));
   node.title = cleaned;
   return stamp(tree);
 }
 
 export function setNote(tree, nodeId, note) {
   const node = findNode(tree, nodeId);
-  if (!node) throw new Error(`找不到节点: ${nodeId}`);
+  if (!node) throw new Error(t(`找不到节点: ${nodeId}`, `Node not found: ${nodeId}`));
   node.note = typeof note === "string" ? note.trim() : "";
   return stamp(tree);
 }
 
 export function setTreeTitle(tree, title) {
   const cleaned = cleanTitle(title);
-  if (!cleaned) throw new Error("树标题不能为空");
+  if (!cleaned) throw new Error(t("树标题不能为空", "Tree title cannot be empty"));
   tree.title = cleaned;
   return stamp(tree);
 }
 
 /** 禁止移到自己下面、移进自己的子树、移动根节点。 */
 export function moveNode(tree, nodeId, newParentId) {
-  if (nodeId === tree.root.id) throw new Error("不能移动根节点");
-  if (nodeId === newParentId) throw new Error("不能把节点移动到自己下面");
+  if (nodeId === tree.root.id) throw new Error(t("不能移动根节点", "The root node cannot be moved"));
+  if (nodeId === newParentId) throw new Error(t("不能把节点移动到自己下面", "A node cannot be moved under itself"));
   const node = findNode(tree, nodeId);
   const oldParent = findParent(tree, nodeId);
   const newParent = findNode(tree, newParentId);
-  if (!node || !oldParent) throw new Error(`找不到节点: ${nodeId}`);
-  if (!newParent) throw new Error(`找不到新父节点: ${newParentId}`);
-  if (isDescendant(node, newParentId)) throw new Error("不能把节点移动到自己的子树下");
+  if (!node || !oldParent) throw new Error(t(`找不到节点: ${nodeId}`, `Node not found: ${nodeId}`));
+  if (!newParent) throw new Error(t(`找不到新父节点: ${newParentId}`, `New parent node not found: ${newParentId}`));
+  if (isDescendant(node, newParentId)) throw new Error(t("不能把节点移动到自己的子树下", "A node cannot be moved under its own subtree"));
   oldParent.children.splice(
     oldParent.children.findIndex((child) => child.id === nodeId),
     1,
@@ -378,26 +380,26 @@ export function cloneTree(tree) {
 export function validateNode(value, trail = "root", errors = [], seen = null) {
   const ledger = seen ?? new Set();
   if (!value || typeof value !== "object") {
-    errors.push({ path: trail, message: "节点必须是对象" });
+    errors.push({ path: trail, message: t("节点必须是对象", "Node must be an object") });
     return errors;
   }
-  if (typeof value.id !== "string" || !value.id) errors.push({ path: trail, message: "id 缺失" });
-  else if (ledger.has(value.id)) errors.push({ path: trail, message: `id 重复: ${value.id}` });
+  if (typeof value.id !== "string" || !value.id) errors.push({ path: trail, message: t("id 缺失", "id missing") });
+  else if (ledger.has(value.id)) errors.push({ path: trail, message: t(`id 重复: ${value.id}`, `Duplicate id: ${value.id}`) });
   else ledger.add(value.id);
 
   if (typeof value.title !== "string" || !value.title.trim()) {
-    errors.push({ path: trail, message: "title 缺失或为空" });
+    errors.push({ path: trail, message: t("title 缺失或为空", "title missing or empty") });
   } else if (Array.from(value.title).length > MAX_TITLE) {
-    errors.push({ path: trail, message: `title 超过 ${MAX_TITLE} 字` });
+    errors.push({ path: trail, message: t(`title 超过 ${MAX_TITLE} 字`, `title exceeds ${MAX_TITLE} characters`) });
   }
   if (!STATUSES.includes(value.status)) {
-    errors.push({ path: trail, message: `status 非法: ${value.status}` });
+    errors.push({ path: trail, message: t(`status 非法: ${value.status}`, `Invalid status: ${value.status}`) });
   }
   if (value.source !== undefined && !SOURCES.includes(value.source)) {
-    errors.push({ path: trail, message: `source 非法: ${value.source}` });
+    errors.push({ path: trail, message: t(`source 非法: ${value.source}`, `Invalid source: ${value.source}`) });
   }
   if (!Array.isArray(value.children)) {
-    errors.push({ path: trail, message: "children 必须是数组" });
+    errors.push({ path: trail, message: t("children 必须是数组", "children must be an array") });
   } else {
     value.children.forEach((child, index) => {
       validateNode(child, `${trail}.children[${index}]`, errors, ledger);
@@ -409,19 +411,19 @@ export function validateNode(value, trail = "root", errors = [], seen = null) {
 export function validateTree(value) {
   const errors = [];
   if (!value || typeof value !== "object") {
-    return { ok: false, errors: [{ path: "", message: "树必须是对象" }] };
+    return { ok: false, errors: [{ path: "", message: t("树必须是对象", "Tree must be an object") }] };
   }
   if (value.schemaVersion !== SCHEMA_VERSION) {
-    errors.push({ path: "schemaVersion", message: `不支持的版本: ${value.schemaVersion}` });
+    errors.push({ path: "schemaVersion", message: t(`不支持的版本: ${value.schemaVersion}`, `Unsupported version: ${value.schemaVersion}`) });
   }
-  if (typeof value.id !== "string" || !value.id) errors.push({ path: "id", message: "id 缺失" });
+  if (typeof value.id !== "string" || !value.id) errors.push({ path: "id", message: t("id 缺失", "id missing") });
   if (typeof value.title !== "string" || !value.title.trim()) {
-    errors.push({ path: "title", message: "title 缺失" });
+    errors.push({ path: "title", message: t("title 缺失", "title missing") });
   }
-  if (!value.root) errors.push({ path: "root", message: "root 缺失" });
+  if (!value.root) errors.push({ path: "root", message: t("root 缺失", "root missing") });
   else validateNode(value.root, "root", errors);
   if (value.collapsed !== undefined && !Array.isArray(value.collapsed)) {
-    errors.push({ path: "collapsed", message: "collapsed 必须是数组" });
+    errors.push({ path: "collapsed", message: t("collapsed 必须是数组", "collapsed must be an array") });
   }
   return { ok: errors.length === 0, errors };
 }

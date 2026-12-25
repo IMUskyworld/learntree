@@ -4,6 +4,7 @@
  */
 
 import { SCHEMA_VERSION as TREE_SCHEMA_VERSION, makeId, validateTree } from "./tree.js";
+import { t } from "./i18n.js";
 
 export const APP_ID = "learntree";
 export const SCHEMA_VERSION = 1;
@@ -69,13 +70,13 @@ export function browserBackend(storage) {
 export function validateLibrary(value) {
   const errors = [];
   if (!value || typeof value !== "object") {
-    return { ok: false, errors: [{ path: "", message: "库必须是对象" }] };
+    return { ok: false, errors: [{ path: "", message: t("库必须是对象", "Library must be an object") }] };
   }
   if (value.schemaVersion !== SCHEMA_VERSION) {
-    errors.push({ path: "schemaVersion", message: `不支持的版本: ${value.schemaVersion}` });
+    errors.push({ path: "schemaVersion", message: t(`不支持的版本: ${value.schemaVersion}`, `Unsupported version: ${value.schemaVersion}`) });
   }
   if (!Array.isArray(value.trees)) {
-    errors.push({ path: "trees", message: "trees 必须是数组" });
+    errors.push({ path: "trees", message: t("trees 必须是数组", "trees must be an array") });
   } else {
     const seen = new Set();
     value.trees.forEach((tree, index) => {
@@ -83,25 +84,25 @@ export function validateLibrary(value) {
         errors.push({ path: `trees[${index}].${error.path}`, message: error.message });
       }
       if (tree && typeof tree.id === "string") {
-        if (seen.has(tree.id)) errors.push({ path: `trees[${index}].id`, message: `树 id 重复: ${tree.id}` });
+        if (seen.has(tree.id)) errors.push({ path: `trees[${index}].id`, message: t(`树 id 重复: ${tree.id}`, `Duplicate tree id: ${tree.id}`) });
         seen.add(tree.id);
       }
     });
   }
   if (value.activeTreeId !== undefined && value.activeTreeId !== null && typeof value.activeTreeId !== "string") {
-    errors.push({ path: "activeTreeId", message: "activeTreeId 必须是字符串、null 或缺省" });
+    errors.push({ path: "activeTreeId", message: t("activeTreeId 必须是字符串、null 或缺省", "activeTreeId must be a string, null, or omitted") });
   }
   const llm = value.settings?.llm;
   if (llm !== undefined) {
-    if (!llm || typeof llm !== "object") errors.push({ path: "settings.llm", message: "必须是对象" });
+    if (!llm || typeof llm !== "object") errors.push({ path: "settings.llm", message: t("必须是对象", "Must be an object") });
     else {
       for (const field of ["baseUrl", "model", "apiKey"]) {
         if (llm[field] !== undefined && typeof llm[field] !== "string") {
-          errors.push({ path: `settings.llm.${field}`, message: "必须是字符串" });
+          errors.push({ path: `settings.llm.${field}`, message: t("必须是字符串", "Must be a string") });
         }
       }
       if (llm.timeoutMs !== undefined && !(Number.isFinite(llm.timeoutMs) && llm.timeoutMs > 0)) {
-        errors.push({ path: "settings.llm.timeoutMs", message: "必须是正数毫秒" });
+        errors.push({ path: "settings.llm.timeoutMs", message: t("必须是正数毫秒", "Must be a positive number of milliseconds") });
       }
     }
   }
@@ -118,7 +119,7 @@ export function loadLibrary(backend, ctx = {}) {
     return {
       ok: false,
       library: emptyLibrary(ctx),
-      error: { code: "no_backend", message: "这个浏览器不允许写入本地存储；导出文件是你唯一的备份手段。" },
+      error: { code: "no_backend", message: t("这个浏览器不允许写入本地存储；导出文件是你唯一的备份手段。", "This browser does not allow local storage writes; exporting a file is your only backup.") },
     };
   }
   let raw;
@@ -128,7 +129,7 @@ export function loadLibrary(backend, ctx = {}) {
     return {
       ok: false,
       library: emptyLibrary(ctx),
-      error: { code: "unreadable", message: `读取本地存储失败：${cause?.message ?? cause}` },
+      error: { code: "unreadable", message: t(`读取本地存储失败：${cause?.message ?? cause}`, `Failed to read local storage: ${cause?.message ?? cause}`) },
     };
   }
   if (raw === null || raw === undefined) return { ok: true, library: emptyLibrary(ctx), created: true };
@@ -143,7 +144,7 @@ export function loadLibrary(backend, ctx = {}) {
       preserved: true,
       error: {
         code: "corrupt_json",
-        message: `本地存储不是合法 JSON（${cause.message}）；原内容已保留、未被覆盖。`,
+        message: t(`本地存储不是合法 JSON（${cause.message}）；原内容已保留、未被覆盖。`, `Local storage is not valid JSON (${cause.message}); the original content was preserved and not overwritten.`),
       },
     };
   }
@@ -158,8 +159,8 @@ export function loadLibrary(backend, ctx = {}) {
       error: {
         code: tooNew ? "too_new" : "invalid_library",
         message: tooNew
-          ? `这份数据由更新的 learntree 写出（v${parsed.schemaVersion}），升级后再打开；原内容未覆盖。`
-          : `本地存储内容不合法（${check.errors[0].path}）；原内容未覆盖。`,
+          ? t(`这份数据由更新的 learntree 写出（v${parsed.schemaVersion}），升级后再打开；原内容未覆盖。`, `This data was written by a newer learntree (v${parsed.schemaVersion}); upgrade before opening it. The original content was not overwritten.`)
+          : t(`本地存储内容不合法（${check.errors[0].path}）；原内容未覆盖。`, `Local storage content is invalid (${check.errors[0].path}); the original content was not overwritten.`),
       },
     };
   }
@@ -189,10 +190,10 @@ export function normalizeLibrary(value) {
 }
 
 export function saveLibrary(library, backend) {
-  if (!backend) return { ok: false, error: { code: "no_backend", message: "无法写入本地存储" } };
+  if (!backend) return { ok: false, error: { code: "no_backend", message: t("无法写入本地存储", "Cannot write to local storage") } };
   const check = validateLibrary(library);
   if (!check.ok) {
-    return { ok: false, errors: check.errors, error: { code: "invalid_library", message: "拒绝写入不合法的库" } };
+    return { ok: false, errors: check.errors, error: { code: "invalid_library", message: t("拒绝写入不合法的库", "Refusing to write an invalid library") } };
   }
   try {
     backend.setItem(LIBRARY_KEY, JSON.stringify(library));
@@ -204,8 +205,8 @@ export function saveLibrary(library, backend) {
       error: {
         code: quota ? "quota_exceeded" : "unwritable",
         message: quota
-          ? "本地存储已满：先导出备份，再删掉不用的树。"
-          : `写入本地存储失败：${cause?.message ?? cause}`,
+          ? t("本地存储已满：先导出备份，再删掉不用的树。", "Local storage is full: export a backup first, then delete trees you no longer need.")
+          : t(`写入本地存储失败：${cause?.message ?? cause}`, `Failed to write local storage: ${cause?.message ?? cause}`),
       },
     };
   }
@@ -255,26 +256,26 @@ export function parseExport(text) {
   try {
     payload = JSON.parse(String(text ?? ""));
   } catch (cause) {
-    return { ok: false, errors: [{ path: "", message: `不是合法 JSON：${cause.message}` }] };
+    return { ok: false, errors: [{ path: "", message: t(`不是合法 JSON：${cause.message}`, `Not valid JSON: ${cause.message}`) }] };
   }
   const errors = [];
   if (!payload || typeof payload !== "object") {
-    errors.push({ path: "", message: "顶层必须是对象" });
+    errors.push({ path: "", message: t("顶层必须是对象", "Top level must be an object") });
   } else {
     if (payload.app !== APP_ID) {
       errors.push({
         path: "app",
-        message: `这不是 learntree 的导出文件（app=${JSON.stringify(payload.app ?? null)}）`,
+        message: t(`这不是 learntree 的导出文件（app=${JSON.stringify(payload.app ?? null)}）`, `Not a learntree export file (app=${JSON.stringify(payload.app ?? null)})`),
       });
     }
     if (payload.schemaVersion !== SCHEMA_VERSION) {
-      errors.push({ path: "schemaVersion", message: `不支持的文件版本: ${payload.schemaVersion}` });
+      errors.push({ path: "schemaVersion", message: t(`不支持的文件版本: ${payload.schemaVersion}`, `Unsupported file version: ${payload.schemaVersion}`) });
     }
     if (typeof payload.exportedAt !== "string" || !payload.exportedAt) {
-      errors.push({ path: "exportedAt", message: "缺少导出时间戳" });
+      errors.push({ path: "exportedAt", message: t("缺少导出时间戳", "Missing export timestamp") });
     }
     if (payload.library === undefined) {
-      errors.push({ path: "library", message: "缺少 library" });
+      errors.push({ path: "library", message: t("缺少 library", "Missing library") });
     } else {
       for (const error of validateLibrary(payload.library).errors) {
         errors.push({ path: `library.${error.path}`, message: error.message });
@@ -282,11 +283,11 @@ export function parseExport(text) {
       if (payload.treeCount !== undefined) {
         const trees = Array.isArray(payload.library?.trees) ? payload.library.trees.length : null;
         if (!Number.isInteger(payload.treeCount) || payload.treeCount < 0) {
-          errors.push({ path: "treeCount", message: "treeCount 必须是非负整数" });
+          errors.push({ path: "treeCount", message: t("treeCount 必须是非负整数", "treeCount must be a non-negative integer") });
         } else if (trees !== null && payload.treeCount !== trees) {
           errors.push({
             path: "treeCount",
-            message: `treeCount 与 library.trees 数量不一致：文件写 ${payload.treeCount}，实际 ${trees}`,
+            message: t(`treeCount 与 library.trees 数量不一致：文件写 ${payload.treeCount}，实际 ${trees}`, `treeCount does not match library.trees: file says ${payload.treeCount}, actual ${trees}`),
           });
         }
       }

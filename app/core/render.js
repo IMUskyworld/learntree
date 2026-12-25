@@ -4,6 +4,7 @@
  */
 
 import { countDescendants, findInconsistencies, subtreeProgress, truncate } from "./tree.js";
+import { t } from "./i18n.js";
 
 export const LAYOUT_DEFAULTS = Object.freeze({
   nodeWidth: 244,
@@ -19,7 +20,11 @@ export const RENDER_DEFAULTS = Object.freeze({
 });
 
 const GLYPH = Object.freeze({ todo: "○", doing: "◐", done: "✓" });
-const STATUS_CN = Object.freeze({ todo: "未开始", doing: "进行中", done: "已完成" });
+function statusLabel(status) {
+  if (status === "todo") return t("未开始", "Not started");
+  if (status === "doing") return t("进行中", "In progress");
+  return t("已完成", "Done");
+}
 
 /* ------------------------------------------------------------------ 转义 */
 
@@ -155,7 +160,7 @@ export function renderTreeSvg(layout, state = {}, options = {}) {
     .join("\n");
   return [
     `<svg class="lt-svg" xmlns="http://www.w3.org/2000/svg" role="img"`,
-    `  aria-label="问题树，可见 ${layout.visibleCount} 个节点"`,
+    `  aria-label="${escapeXml(t(`问题树，可见 ${layout.visibleCount} 个节点`, `Question tree, ${layout.visibleCount} nodes visible`))}"`,
     `  width="${f(layout.width)}" height="${f(layout.height)}"`,
     `  viewBox="0 0 ${f(layout.width)} ${f(layout.height)}">`,
     `  <g class="lt-links">`,
@@ -227,7 +232,7 @@ function renderNode(node, ctx) {
   if (node.inconsistent) {
     parts.push(
       `    <text class="lt-warn" x="${f(x + 12)}" y="${f(y + 45)}">!</text>`,
-      `    <title>标记为已完成，但子问题还没全部完成</title>`,
+      `    <title>${escapeXml(t("标记为已完成，但子问题还没全部完成", "Marked Done, but not all child questions are done"))}</title>`,
     );
   }
 
@@ -236,9 +241,9 @@ function renderNode(node, ctx) {
 }
 
 function ariaLabel(node) {
-  const status = STATUS_CN[node.status] ?? node.status;
-  const ai = node.source === "ai" ? "，AI 生成" : "";
-  return `${node.title}，${status}${ai}`;
+  const status = statusLabel(node.status);
+  const ai = node.source === "ai" ? t("，AI 生成", ", AI generated") : "";
+  return t(`${node.title}，${status}${ai}`, `${node.title}, ${status}${ai}`);
 }
 
 /**

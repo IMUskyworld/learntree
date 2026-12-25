@@ -4,6 +4,7 @@
  */
 
 import { MAX_TITLE } from "./tree.js";
+import { t } from "./i18n.js";
 
 export const DEFAULT_TIMEOUT_MS = 20000;
 export const MAX_ITEMS = 8;
@@ -14,6 +15,16 @@ export const SYSTEM_PROMPT = [
   "只输出 JSON，不要解释、不要客套、不要 Markdown 围栏。",
   "输出的每一条都必须能作为一个独立的学习任务被判断「是否已经搞懂」。",
 ].join("\n");
+
+const SYSTEM_PROMPT_EN = [
+  "You are a learning-planning assistant. Help the user break a big question into smaller follow-up questions.",
+  "Output JSON only: no explanations, no pleasantries, no Markdown fences.",
+  "Every item must be a standalone learning task whose completion can be judged true or false.",
+].join("\n");
+
+function systemPrompt() {
+  return t(SYSTEM_PROMPT, SYSTEM_PROMPT_EN);
+}
 
 export const ERROR_CODES = Object.freeze([
   "not_configured",
@@ -71,29 +82,48 @@ export function buildUserPrompt(input) {
   const path = (input.pathTitles ?? []).filter(Boolean);
   const existing = (input.existingChildTitles ?? []).filter(Boolean);
   const lines = [
-    `学习目标：${input.treeTitle ?? "（未命名）"}`,
-    `当前所处路径：${path.length ? path.join(" › ") : "（根）"}`,
-    `要拆解的问题：${input.title ?? ""}`,
+    t(`学习目标：${input.treeTitle ?? "（未命名）"}`, `Learning goal: ${input.treeTitle ?? "(untitled)"}`),
+    t(
+      `当前所处路径：${path.length ? path.join(" › ") : "（根）"}`,
+      `Current path: ${path.length ? path.join(" › ") : "(root)"}`,
+    ),
+    t(`要拆解的问题：${input.title ?? ""}`, `Question to break down: ${input.title ?? ""}`),
   ];
-  if (input.note) lines.push(`补充说明：${input.note}`);
-  if (existing.length) lines.push(`已经拆出来的子问题（不要重复）：${existing.join("、")}`);
+  if (input.note) lines.push(t(`补充说明：${input.note}`, `Additional note: ${input.note}`));
+  if (existing.length) {
+    lines.push(
+      t(
+        `已经拆出来的子问题（不要重复）：${existing.join("、")}`,
+        `Existing sub-questions (do not repeat): ${existing.join(", ")}`,
+      ),
+    );
+  }
   lines.push(
     "",
-    "请给出 3-6 个更具体、可以逐个动手解决的子问题。要求：",
-    "1. 每条 title 不超过 40 字，是问句或可验证的任务句；",
-    "2. 按建议的学习顺序排列，前置知识在前；",
-    "3. 不要重复「要拆解的问题」本身，也不要重复已列出的子问题；",
-    "4. hint 是一句话的入手提示，没有就留空字符串。",
+    t(
+      "请给出 3-6 个更具体、可以逐个动手解决的子问题。要求：",
+      "Propose 3-6 more concrete sub-questions that can each be tackled on their own. Requirements:",
+    ),
+    t(
+      "1. 每条 title 不超过 40 字，是问句或可验证的任务句；",
+      "1. Each title is at most 40 characters and is a question or a verifiable task;",
+    ),
+    t("2. 按建议的学习顺序排列，前置知识在前；", "2. Order them as a suggested learning path, prerequisites first;"),
+    t(
+      "3. 不要重复「要拆解的问题」本身，也不要重复已列出的子问题；",
+      "3. Do not repeat the question itself or any listed sub-question;",
+    ),
+    t("4. hint 是一句话的入手提示，没有就留空字符串。", "4. hint is a one-sentence starting hint; leave it empty if none."),
     "",
-    "严格按这个 schema 输出，不要添加别的键：",
-    '{"subproblems":[{"title":"字符串","hint":"字符串"}]}',
+    t("严格按这个 schema 输出，不要添加别的键：", "Follow this schema exactly and add no other keys:"),
+    t('{"subproblems":[{"title":"字符串","hint":"字符串"}]}', '{"subproblems":[{"title":"string","hint":"string"}]}'),
   );
   return lines.join("\n");
 }
 
 export function buildMessages(input) {
   return [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: systemPrompt() },
     { role: "user", content: buildUserPrompt(input) },
   ];
 }
@@ -185,7 +215,7 @@ export function parseDecomposition(text, options = {}) {
   const existingKeys = new Set(existing.map(keyOf));
   const jsonText = extractJsonObject(text);
   if (!jsonText) {
-    return { ok: false, error: { code: "invalid_json", message: "回复里找不到 JSON 对象", raw: clip(text) } };
+    return { ok: false, error: { code: "invalid_json", message: t("回复里找不到 JSON 对象", "No JSON object found in the reply"), raw: clip(text) } };
   }
   let parsed;
   try {
@@ -193,7 +223,7 @@ export function parseDecomposition(text, options = {}) {
   } catch (cause) {
     return {
       ok: false,
-      error: { code: "invalid_json", message: `JSON 解析失败：${cause.message}`, raw: clip(jsonText) },
+      error: { code: "invalid_json", message: t(`JSON 解析失败：${cause.message}`, `JSON parse failed: ${cause.message}`), raw: clip(jsonText) },
     };
   }
   const key = ITEM_KEYS.find((name) => Array.isArray(parsed?.[name]));
@@ -202,7 +232,7 @@ export function parseDecomposition(text, options = {}) {
       ok: false,
       error: {
         code: "invalid_json",
-        message: `JSON 里缺少数组字段，期望其中之一：${ITEM_KEYS.join(" / ")}`,
+        message: t(`JSON 里缺少数组字段，期望其中之一：${ITEM_KEYS.join(" / ")}`, `JSON is missing an array field; expected one of: ${ITEM_KEYS.join(" / ")}`),
         raw: clip(jsonText),
       },
     };
@@ -232,7 +262,7 @@ export function parseDecomposition(text, options = {}) {
       ok: false,
       error: {
         code: "empty_result",
-        message: "模型没有给出任何可用的子问题（可能与已有子问题完全重复）",
+        message: t("模型没有给出任何可用的子问题（可能与已有子问题完全重复）", "The model did not return any usable sub-questions (possibly all duplicates of existing ones)"),
         raw: clip(jsonText),
       },
     };
@@ -286,7 +316,7 @@ export async function callLlm(input) {
   const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   const timeoutError = () => ({
     code: "timeout",
-    message: `请求超过 ${timeoutMs}ms 未返回（本地网络或 CORS 代理没起？）`,
+    message: t(`请求超过 ${timeoutMs}ms 未返回（本地网络或 CORS 代理没起？）`, `Request did not return within ${timeoutMs}ms (local network or CORS proxy down?)`),
   });
   let response;
   try {
@@ -302,7 +332,7 @@ export async function callLlm(input) {
     return {
       ok: false,
       items: [],
-      error: aborted ? timeoutError() : { code: "network", message: `请求发不出去：${cause?.message ?? cause}` },
+      error: aborted ? timeoutError() : { code: "network", message: t(`请求发不出去：${cause?.message ?? cause}`, `Could not send request: ${cause?.message ?? cause}`) },
     };
   }
 
@@ -316,7 +346,7 @@ export async function callLlm(input) {
     return {
       ok: false,
       items: [],
-      error: aborted ? timeoutError() : { code: "network", message: `读取响应失败：${cause}` },
+      error: aborted ? timeoutError() : { code: "network", message: t(`读取响应失败：${cause}`, `Failed to read response: ${cause}`) },
     };
   } finally {
     if (timer) clearTimeout(timer);
@@ -327,7 +357,7 @@ export async function callLlm(input) {
       items: [],
       error: {
         code: "http_status",
-        message: `服务返回 HTTP ${response.status}`,
+        message: t(`服务返回 HTTP ${response.status}`, `Service returned HTTP ${response.status}`),
         status: response.status,
         raw: clip(text),
       },
@@ -338,7 +368,7 @@ export async function callLlm(input) {
     return {
       ok: false,
       items: [],
-      error: { code: "invalid_response", message: "响应不是 OpenAI 风格的 choices[0].message.content", raw: clip(text) },
+      error: { code: "invalid_response", message: t("响应不是 OpenAI 风格的 choices[0].message.content", "Response is not in the OpenAI-style choices[0].message.content shape"), raw: clip(text) },
     };
   }
   const result = parseDecomposition(content, { existingTitles: input.existingChildTitles, maxItems: input.maxItems });
@@ -347,9 +377,9 @@ export async function callLlm(input) {
 }
 
 function notConfiguredMessage(reason) {
-  if (reason === "disabled") return "AI 未启用：到「设置」里打开开关，或不用 AI 手动拆。";
-  if (reason === "missing_or_invalid_baseUrl") return "还没填服务地址：设置里需要一个 http(s) 的 OpenAI 兼容地址。";
-  return "还没填模型名。";
+  if (reason === "disabled") return t("AI 未启用：到「设置」里打开开关，或不用 AI 手动拆。", "AI is off: turn it on in Settings, or break nodes down manually.");
+  if (reason === "missing_or_invalid_baseUrl") return t("还没填服务地址：设置里需要一个 http(s) 的 OpenAI 兼容地址。", "Service URL is missing: Settings needs an http(s) OpenAI-compatible URL.");
+  return t("还没填模型名。", "Model name is missing.");
 }
 
 /** 兼容 content 是字符串 / 内容块数组 / 直接给 parsed 对象的服务。 */

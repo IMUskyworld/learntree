@@ -70,7 +70,8 @@ The proxy strips a duplicated `/v1` when the upstream already ends with `/v1`, a
 2. Select a node → **+ Sub-question** to split manually, or **AI Decompose** to get candidates and adopt them after checking;
 3. Select a node and press `d` to mark it done (or click a status button); the bottom-right progress counts leaves;
 4. Collapse branches you're stuck on (the `−` at the node's bottom-right) to focus on the branch you're working on;
-5. Moving machines: **Export** → **Import**.
+5. Moving machines: **Export** → **Import**;
+6. Interface language: click **English / 中文** in the top bar to switch between Chinese and English; the choice is remembered in localStorage.
 
 Shortcuts: `/` search · `Enter` add sub-question · `Tab`/`Shift+Tab` drill down / up to parent · `1/2/3` switch status · `d` done/undo done · `c` collapse · `F2` rename · `Delete` delete (one-level undo).
 

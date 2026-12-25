@@ -649,3 +649,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 | 2026-10-18 | 启用 GitHub Pages 在线演示（main 根目录 + `.nojekyll`）：https://imuskyworld.github.io/learntree/ ；README 快速开始加演示入口 |
 | 2026-10-18 | 发布 v0.1.0：附注标签 + GitHub Release（发布说明整理自本节变更记录） |
 | 2026-12-25 | 真机复测 + 硬化（§24.8）：修复空库/删除最后一棵树 `progressOf(null)` 崩溃导致删除不落盘、`treeCount` 校验、整库替换保留本机密钥、响应体超时、UTF-8 字节数、Unicode 代理对截断、截断后去重、空标题采纳、AI 忙碌锁、搜索展开落盘、导出密钥选择弹窗、回环上游代理绕过；`node --test` 108 通过，`verify_mvp.py` 12 PASS/1 SKIP/0 FAIL |
+| 2026-12-25 | 中英双语界面：新增 `app/core/i18n.js`（`t(zh, en)` + localStorage `learntree.lang` + 静态 DOM `data-zh`/`data-en` 刷新），顶栏加中文/English 切换按钮并即时重绘；`index.html`、`app/ui/app.js`、`core/{render,ai,storage,tree,sample}.js` 的全部用户可见文案（提示词、错误、弹窗、示例树、SVG aria-label、file:// 提示）均已双语；默认中文保持既有行为，新增 `tests/i18n.test.js`（111 测试通过） |
