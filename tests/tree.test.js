@@ -414,3 +414,40 @@ function collectSources(tree) {
   walk(tree.root);
   return out;
 }
+
+/* ------------------------------------------------------------------ 2026-12-25 硬化回归 */
+
+test("空树查询安全：progressOf(null) / findInconsistencies(null) 不抛异常", () => {
+  // 回归：空库首次打开、删除最后一棵树时 render() 调用 progressOf(null) 曾抛 TypeError，
+  // 导致删除未落盘、撤销按钮消失、底部残留旧操作栏。
+  assert.deepEqual(progressOf(null), { done: 0, total: 0, ratio: 0 });
+  assert.deepEqual(findInconsistencies(null), []);
+  assert.deepEqual(subtreeProgress(null), { done: 0, total: 0, ratio: 0 });
+});
+
+test("removeNode 清理被删子树在 collapsed 里的残留 id", () => {
+  const { tree, a, a1 } = fixture();
+  toggleCollapsed(tree, a.id);
+  toggleCollapsed(tree, a1.id);
+  removeNode(tree, a.id);
+  assert.deepEqual(tree.collapsed, []);
+  assert.equal(tree.root.children.some((child) => child.id === a.id), false);
+});
+
+test("Unicode 截断不劈开 emoji 代理对：cleanTitle / truncate / validate", () => {
+  const title = `${"a".repeat(199)}😀`;
+  const node = createNode({ title });
+  assert.equal(Array.from(node.title).length, 200);
+  assert.equal(Array.from(node.title).at(-1), "😀");
+  assert.equal(node.title.endsWith("\ud83d"), false, "不应留下孤立高代理项");
+
+  const clipped = truncate(`${"a".repeat(16)}😀b`, 17);
+  assert.equal(clipped.clipped, true);
+  assert.equal(Array.from(clipped.text).length, 17);
+  assert.equal(clipped.text.endsWith("…"), true);
+  assert.equal(clipped.text.includes("\ud83d…"), false);
+
+  const tree = createTree({ title: "T" }, ctx());
+  tree.root.title = `${"字".repeat(201)}`;
+  assert.equal(validateTree(tree).ok, false, "按码点计仍超过 200 字应被拒绝");
+});

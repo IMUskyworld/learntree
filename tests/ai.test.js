@@ -368,3 +368,47 @@ test("callLlm：与已有子问题全撞 → 明确报错，不是静默返回�
   assert.equal(result.ok, false);
   assert.equal(result.error.code, "empty_result");
 });
+
+/* ------------------------------------------------------------------ 2026-12-25 硬化回归 */
+
+test("callLlm：响应头已到但读取 body 卡住，仍按超时判 timeout", async () => {
+  // 回归：计时器曾在 fetch 拿到 headers 后立刻清掉，body 卡死就永远等不到 timeout。
+  const stalledBody = (url, init) =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      text: () =>
+        new Promise((_resolve, reject) => {
+          const fail = () => {
+            const error = new Error("aborted");
+            error.name = "AbortError";
+            reject(error);
+          };
+          if (init.signal.aborted) fail();
+          else init.signal.addEventListener("abort", fail);
+        }),
+    });
+  const started = Date.now();
+  const result = await callLlm({ config: { ...good, timeoutMs: 40 }, ...nodeInput(), fetchImpl: stalledBody });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "timeout");
+  assert.ok(Date.now() - started < 2000);
+});
+
+test("previewRequest.bytes 是真实 UTF-8 字节数（中文不会被少算）", () => {
+  const preview = previewRequest(good, nodeInput());
+  const exact = new TextEncoder().encode(JSON.stringify(preview.body)).length;
+  assert.equal(preview.bytes, exact);
+  assert.ok(preview.bytes > JSON.stringify(preview.body).length, "含中文时应大于 JS 字符数");
+});
+
+test("parseDecomposition：超过 200 字的标题截断后仍要参与去重", () => {
+  const prefix = "长".repeat(200);
+  const result = parseDecomposition(
+    JSON.stringify({ subproblems: [`${prefix}A`, `${prefix}B`] }),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.meta.dropped, 1);
+  assert.equal(Array.from(result.items[0].title).length, 200);
+});

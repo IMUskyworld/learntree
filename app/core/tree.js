@@ -37,9 +37,15 @@ function stamp(tree) {
   return tree;
 }
 
+function sliceCodePoints(value, max) {
+  return Array.from(String(value ?? ""))
+    .slice(0, max)
+    .join("");
+}
+
 function cleanTitle(value) {
   if (typeof value !== "string") return "";
-  return value.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+  return sliceCodePoints(value.replace(/\s+/g, " ").trim(), MAX_TITLE);
 }
 
 function text(value) {
@@ -122,6 +128,7 @@ function normalizeCollapsed(value) {
 /** 前序深度优先。传入 Tree 或 Node 都可以。 */
 export function* iterateNodes(input) {
   const root = isTreeShape(input) ? input.root : input;
+  if (!root) return;
   const stack = [root];
   while (stack.length) {
     const current = stack.pop();
@@ -133,6 +140,7 @@ export function* iterateNodes(input) {
 /** 前序遍历，回调收到 (node, parent, ancestors)；回调返回 true 立即停止。 */
 export function visit(input, callback) {
   const root = isTreeShape(input) ? input.root : input;
+  if (!root) return;
   const step = (node, parent, ancestors) => {
     if (callback(node, parent, ancestors) === true) return true;
     const next = [...ancestors, node];
@@ -271,6 +279,11 @@ export function removeNode(tree, nodeId) {
   if (!parent) throw new Error(`找不到节点: ${nodeId}`);
   const index = parent.children.findIndex((child) => child.id === nodeId);
   const [removed] = parent.children.splice(index, 1);
+  const removedIds = new Set();
+  for (const node of iterateNodes(removed)) removedIds.add(node.id);
+  if (Array.isArray(tree.collapsed) && tree.collapsed.length) {
+    tree.collapsed = tree.collapsed.filter((id) => !removedIds.has(id));
+  }
   stamp(tree);
   return { removed, count: countDescendants(removed) + 1 };
 }
@@ -374,7 +387,7 @@ export function validateNode(value, trail = "root", errors = [], seen = null) {
 
   if (typeof value.title !== "string" || !value.title.trim()) {
     errors.push({ path: trail, message: "title 缺失或为空" });
-  } else if (value.title.length > MAX_TITLE) {
+  } else if (Array.from(value.title).length > MAX_TITLE) {
     errors.push({ path: trail, message: `title 超过 ${MAX_TITLE} 字` });
   }
   if (!STATUSES.includes(value.status)) {
@@ -449,9 +462,9 @@ export function serializeTree(tree) {
 }
 
 export function truncate(value, max) {
-  const src = String(value ?? "");
-  if (src.length <= max) return { text: src, clipped: false };
-  return { text: `${src.slice(0, Math.max(0, max - 1))}…`, clipped: true };
+  const chars = Array.from(String(value ?? ""));
+  if (chars.length <= max) return { text: chars.join(""), clipped: false };
+  return { text: `${chars.slice(0, Math.max(0, max - 1)).join("")}…`, clipped: true };
 }
 
 /** 结构与内容的指纹，用于"导入后与导出前等价"这类断言（忽略时间戳）。 */

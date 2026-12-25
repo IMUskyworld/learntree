@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import socket
@@ -208,8 +209,10 @@ def http_json(url: str, payload: dict | None = None, method: str | None = None, 
     request = urllib.request.Request(url, data=data, method=method or ("POST" if data else "GET"))
     if data:
         request.add_header("Content-Type", "application/json")
+    # Localhost checks must never be routed through a system/env HTTP proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - 只打本机端口
+        with opener.open(request, timeout=timeout) as response:  # noqa: S310 - 只打本机端口
             return response.status, dict(response.headers), response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, dict(error.headers), error.read().decode("utf-8", "replace")
@@ -309,6 +312,33 @@ def check_proxy_script() -> tuple[str, str]:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    # 回归（2026-12-25）：系统/环境里配了 HTTP_PROXY 时，回环上游不能被代理劫持。
+    bypass_port = free_port()
+    proxy_env = dict(os.environ)
+    proxy_env.update(
+        {
+            "HTTP_PROXY": "http://127.0.0.1:1",
+            "http_proxy": "http://127.0.0.1:1",
+            "HTTPS_PROXY": "http://127.0.0.1:1",
+            "https_proxy": "http://127.0.0.1:1",
+            "NO_PROXY": "",
+            "no_proxy": "",
+        }
+    )
+    proxy_bypass = subprocess.Popen(  # noqa: S603
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "llm_proxy.py"),
+            "--port",
+            str(bypass_port),
+            "--upstream",
+            f"http://127.0.0.1:{fake_port}/v1",
+        ],
+        cwd=str(ROOT),
+        env=proxy_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
         wait_port(host, port, time.time() + 10)
         status, headers, body = http_json(
@@ -334,11 +364,18 @@ def check_proxy_script() -> tuple[str, str]:
         last_path = json.loads(last_body).get("last", {}).get("path")
         if last_path != "/v1/chat/completions":
             return "FAIL", f"代理转发路径为 {last_path!r}，应为 '/v1/chat/completions'（上游带 /v1 被拼成 /v1/v1/...）"
-        return "PASS", "本机代理转发 + CORS 头 + callLlm 经代理往返成功（未访问外网）；上游带 /v1 时不重复拼接"
+        wait_port(host, bypass_port, time.time() + 10)
+        bypass_status, _, bypass_body = http_json(
+            f"http://{host}:{bypass_port}/v1/chat/completions",
+            {"model": "m", "messages": [{"role": "user", "content": "要拆解的问题：环境代理开启时回环上游"}]},
+        )
+        if bypass_status != 200 or not json.loads(bypass_body).get("choices"):
+            return "FAIL", f"环境代理开启时回环上游转发失败：status={bypass_status} {bypass_body[:160]}"
+        return "PASS", "本机代理转发 + CORS 头 + callLlm 经代理往返成功（未访问外网）；上游带 /v1 时不重复拼接；环境代理不回环劫持"
     except Exception as cause:  # noqa: BLE001
         return "FAIL", f"{type(cause).__name__}: {cause}"
     finally:
-        for process in (proxy, fake):
+        for process in (proxy, proxy_bypass, fake):
             process.terminate()
             try:
                 process.wait(timeout=5)

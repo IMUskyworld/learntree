@@ -279,6 +279,17 @@ export function parseExport(text) {
       for (const error of validateLibrary(payload.library).errors) {
         errors.push({ path: `library.${error.path}`, message: error.message });
       }
+      if (payload.treeCount !== undefined) {
+        const trees = Array.isArray(payload.library?.trees) ? payload.library.trees.length : null;
+        if (!Number.isInteger(payload.treeCount) || payload.treeCount < 0) {
+          errors.push({ path: "treeCount", message: "treeCount 必须是非负整数" });
+        } else if (trees !== null && payload.treeCount !== trees) {
+          errors.push({
+            path: "treeCount",
+            message: `treeCount 与 library.trees 数量不一致：文件写 ${payload.treeCount}，实际 ${trees}`,
+          });
+        }
+      }
     }
   }
   if (errors.length) return { ok: false, errors };
@@ -293,10 +304,27 @@ export function parseExport(text) {
 /** 合并导入：同名不同 id 就是两棵树（不去猜），只有 id 真冲突时才重发 id。 */
 export function mergeLibrary(target, incoming, options = {}) {
   const ctx = options.ctx ?? {};
+  const nextTreeId = (taken) => {
+    for (let attempt = 0; attempt < 64; attempt += 1) {
+      const candidate = makeId("t", ctx.rand);
+      if (!taken.has(candidate)) return candidate;
+    }
+    // Deterministic rand in tests could keep colliding; still guarantee uniqueness.
+    let suffix = taken.size + 1;
+    while (taken.has(`t_${String(suffix).padStart(6, "0").slice(-6)}`)) suffix += 1;
+    return `t_${String(suffix).padStart(6, "0").slice(-6)}`;
+  };
   if (options.mode === "replace") {
     const replaced = target.trees.length;
-    const library = normalizeLibrary({ ...structuredClone(incoming), settings: incoming.settings });
-    return { ok: true, library, report: { added: library.trees.length, replaced, renamed: [] } };
+    const settings = structuredClone(incoming.settings);
+    // Exported files usually have apiKey stripped; replacing a library must not
+    // silently erase the key that is already stored in this browser.
+    const preservedApiKey = Boolean(!settings?.llm?.apiKey && target?.settings?.llm?.apiKey);
+    if (preservedApiKey) {
+      settings.llm = { ...settings.llm, apiKey: target.settings.llm.apiKey };
+    }
+    const library = normalizeLibrary({ ...structuredClone(incoming), settings });
+    return { ok: true, library, report: { added: library.trees.length, replaced, renamed: [], preservedApiKey } };
   }
   const taken = new Set(target.trees.map((tree) => tree.id));
   const incoming_ = structuredClone(incoming.trees);
@@ -304,7 +332,7 @@ export function mergeLibrary(target, incoming, options = {}) {
   for (const tree of incoming_) {
     if (taken.has(tree.id)) {
       const from = tree.id;
-      tree.id = makeId("t", ctx.rand);
+      tree.id = nextTreeId(taken);
       taken.add(tree.id);
       renamed.push({ from, to: tree.id, title: tree.title });
     } else {

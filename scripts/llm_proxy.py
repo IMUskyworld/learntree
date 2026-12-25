@@ -21,6 +21,7 @@ import sys
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -29,6 +30,15 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 HOP_BY_HOP = {"host", "connection", "keep-alive", "content-length", "accept-encoding", "origin", "referer"}
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _opener_for(url: str) -> urllib.request.OpenerDirector:
+    """Loopback upstreams (e.g. local Ollama / fake_llm) must never go through a system proxy."""
+    host = (urlsplit(url).hostname or "").lower()
+    if host in LOOPBACK_HOSTS:
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -78,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             if name.lower() not in HOP_BY_HOP:
                 request.add_header(name, value)
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - 地址由用户显式给定
+            with _opener_for(target).open(request, timeout=self.timeout) as response:  # noqa: S310 - 地址由用户显式给定
                 payload = response.read()
                 self._emit(response.status, payload, response.headers.get("Content-Type", "application/json"))
                 print(f"{method} {self.path} -> {response.status} ({len(payload)}B)", flush=True)

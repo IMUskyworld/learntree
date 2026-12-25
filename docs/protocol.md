@@ -77,6 +77,9 @@
 
 导入时 `app` / `schemaVersion` / `exportedAt` / `library` 四个字段缺任何一个都**直接拒绝**
 并逐条报出错误路径（`app`、`library.trees[1].root.children[0].status` 这种），不猜未知格式。
+`treeCount` 若出现，必须是非负整数且等于 `library.trees.length`（2026-12-25 起校验；缺省仍兼容 schema）。
+整库替换（replace）导入时，若导入文件里的 `llm.apiKey` 为空，会保留本机已有的密钥（`mergeLibrary` 的 `report.preservedApiKey` 标记）。
+导出界面提供「不含密钥（默认）/ 包含密钥（明文警告）」两种选择。
 文件名用**本地日历日**：`learntree-export-2026-09-23.json`。
 
 ## 进度口径

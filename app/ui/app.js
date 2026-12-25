@@ -215,6 +215,14 @@ function aiHint(issue) {
 }
 
 function renderProgress(tree) {
+  if (!tree) {
+    els.progressText.textContent = "0 / 0 个叶子问题已完成";
+    els.progressRatio.textContent = "0%";
+    els.progressFill.style.width = "0%";
+    els.consistencyNote.hidden = true;
+    els.consistencyNote.replaceChildren();
+    return;
+  }
   const progress = progressOf(tree);
   els.progressText.textContent = `${progress.done} / ${progress.total} 个叶子问题已完成`;
   els.progressRatio.textContent = `${Math.round(progress.ratio * 100)}%`;
@@ -284,7 +292,15 @@ function renderActions(tree) {
     return;
   }
   const configured = isConfigured(state.library.settings.llm);
-  const buttons = [
+  const aiDisabled = !configured || state.busy;
+  const aiTitle = state.busy
+    ? "正在拆解…"
+    : configured
+      ? "让 AI 给这个节点拆出若干子问题"
+      : aiHint(configIssue(state.library.settings.llm));
+  const buttons = [];
+  if (state.busy) buttons.push(h("span", { class: "busy" }, "正在拆解…"));
+  buttons.push(
     h("span", { class: "action-title" }, node.title),
     h(
       "button",
@@ -296,13 +312,13 @@ function renderActions(tree) {
       {
         class: "btn",
         type: "button",
-        disabled: !configured,
-        title: configured ? "让 AI 给这个节点拆出若干子问题" : aiHint(configIssue(state.library.settings.llm)),
+        disabled: aiDisabled,
+        title: aiTitle,
         onclick: () => decomposeWithAi(node.id),
       },
       "AI 分解",
     ),
-  ];
+  );
   for (const value of STATUSES) {
     buttons.push(
       h(
@@ -524,8 +540,17 @@ function loadSample() {
 
 /* ------------------------------------------------------------------ 导入 / 导出 */
 
-function exportLibrary() {
-  const { text, filename, carriesSecret } = buildExport(state.library, { includeSecrets: false });
+async function exportLibrary() {
+  const mode = await pickDialog({
+    title: "导出当前库",
+    label: "导出文件包含全部问题树与设置。API 密钥默认会被剥掉；只有显式选择带密钥时才会写入明文，请谨慎分享。",
+    choices: [
+      { value: "safe", label: "导出（不含密钥，推荐）" },
+      { value: "secrets", label: "导出（包含密钥：文件里会有明文）" },
+    ],
+  });
+  if (!mode) return;
+  const { text, filename, carriesSecret } = buildExport(state.library, { includeSecrets: mode === "secrets" });
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const link = h("a", { href: url, download: filename });
   document.body.append(link);
@@ -552,7 +577,7 @@ async function importFromText(text) {
     }`,
     choices: [
       { value: "merge", label: "合并进当前库" },
-      { value: "replace", label: "整库替换（当前库会被覆盖）" },
+      { value: "replace", label: "整库替换（覆盖当前库与 AI 设置；文件无密钥时保留本机密钥）" },
     ],
   });
   if (!mode) return;
@@ -567,17 +592,21 @@ async function importFromText(text) {
     return;
   }
   state.library = result.library;
-  if (!state.library.activeTreeId) state.library.activeTreeId = state.library.trees[0]?.id ?? null;
+  if (!activeTree()) state.library.activeTreeId = state.library.trees[0]?.id ?? null;
   state.selectedId = activeTree()?.root.id ?? null;
   render();
   saveNow();
-  toast(`导入完成：新增 ${result.report.added} 棵树${result.report.renamed.length ? "（重名已改 id）" : ""}`);
+  toast(
+    `导入完成：新增 ${result.report.added} 棵树${result.report.renamed.length ? "（重名已改 id）" : ""}` +
+      (result.report.preservedApiKey ? "（已保留本机 API 密钥）" : ""),
+  );
   if (mode === "replace") renderUndoHint("已整库替换。", "撤销");
 }
 
 /* ------------------------------------------------------------------ AI 分解 */
 
 async function decomposeWithAi(nodeId) {
+  if (state.busy) return;
   const tree = activeTree();
   const node = findNode(tree, nodeId);
   if (!node) return;
@@ -588,7 +617,6 @@ async function decomposeWithAi(nodeId) {
   }
   state.busy = true;
   render();
-  els.nodeActions.prepend(h("span", { class: "busy" }, "正在拆解…"));
   const result = await callLlm({
     config,
     treeTitle: tree.title,
@@ -599,6 +627,7 @@ async function decomposeWithAi(nodeId) {
     fetchImpl: (url, init) => window.fetch(url, init),
   });
   state.busy = false;
+  render();
   if (!result.ok) {
     await errorDialog({
       title: "AI 分解失败",
@@ -614,8 +643,12 @@ async function decomposeWithAi(nodeId) {
     meta: result.meta,
   });
   render();
-  if (!adopted?.length) {
+  if (adopted === null || adopted === undefined) {
     status("已取消，树未改动");
+    return;
+  }
+  if (!adopted.length) {
+    status("没有可采纳的子问题：标题不能为空，树未改动");
     return;
   }
   tree.collapsed = tree.collapsed.filter((id) => id !== nodeId);
@@ -672,7 +705,8 @@ function decomposeDialog({ nodeTitle, items, meta }) {
         value: () =>
           rows
             .filter((entry) => entry.check.checked)
-            .map((entry) => ({ title: entry.title.value, hint: entry.hint.value, source: "ai" })),
+            .map((entry) => ({ title: entry.title.value.trim(), hint: entry.hint.value.trim(), source: "ai" }))
+            .filter((item) => item.title),
       },
     ],
     onMount: () => rows[0]?.title.focus(),
@@ -985,16 +1019,21 @@ function applySearch(query) {
   };
   walk(tree.root);
   const first = [...state.matches][0];
+  let collapsedChanged = false;
   if (first) {
     let parent = findParent(tree, first);
     while (parent) {
-      if (tree.collapsed.includes(parent.id)) toggleCollapsed(tree, parent.id);
+      if (tree.collapsed.includes(parent.id)) {
+        toggleCollapsed(tree, parent.id);
+        collapsedChanged = true;
+      }
       parent = findParent(tree, parent.id);
     }
     state.selectedId = first;
   }
   status(state.matches.size ? `匹配 ${state.matches.size} 个节点` : "没有匹配的节点");
   render();
+  if (collapsedChanged) saveNow();
 }
 
 /* ------------------------------------------------------------------ 事件接线 */
@@ -1094,7 +1133,7 @@ export function boot() {
     status("新建一棵问题树，或者先载入示例树看看。");
     return;
   }
-  state.library.activeTreeId ??= state.library.trees[0].id;
+  if (!activeTree()) state.library.activeTreeId = state.library.trees[0].id;
   state.selectedId = activeTree()?.root.id ?? null;
   state.centerOn = state.selectedId;
   render();

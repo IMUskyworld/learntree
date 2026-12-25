@@ -284,7 +284,8 @@ learntree/
 - 左：SVG 树（点击选中，双击编辑标题）；下：进度条 + `12/28 叶子已完成`。
 - 侧栏大纲：树形列表，可折叠，与 SVG 同步选中。
 - 选中节点后的操作条：`+ 子问题`、`AI 分解`、`状态`、`移动父节点`、`删除`（删除有确认 + 显示将一起删掉的节点数）。
-- AI 预览弹窗：逐条复选框 + 标题/hint 可就地编辑 + "全部采纳/取消"；采纳前不改树。
+- AI 预览弹窗：逐条复选框 + 标题/hint 可就地编辑 + "全部采纳/取消"；采纳前不改树；空标题行在采纳时忽略并给出明确提示；请求进行中按钮禁用（防重复发起）。
+- 导出：点击后先选「不含密钥（推荐）」或「包含密钥（明文，toast 警告）」；整库替换导入在文件无密钥时保留本机已有 apiKey。
 - 键盘：`Enter` 新建子节点、`Tab` 深入、`Shift+Tab` 上升、`1/2/3` 切状态、`d` 标 done、`/` 聚焦搜索（搜索仅标题匹配高亮）。
 - 撤销：MVP 不做通用 undo，但删除/导入前把上一版本快照进内存，弹窗里给"撤销刚才的操作"一次。
 
@@ -345,7 +346,8 @@ learntree/
 1. **XSS**：所有用户输入（标题、备注、树名、错误原文）在 SVG 与 DOM 里都必须转义或用 `textContent`。
    单测 + 浏览器实测各卡一条（标题写 `<img src=x onerror=alert(1)>`，不得弹窗、不得变成节点外的元素）。
 2. **API key**：只进 localStorage 和请求头；不进导出文件默认内容、不进 console 日志、
-   不进 prompt、不进 verify 脚本输出。README 明确写"公用电脑上请用导出+清空或浏览器无痕"。
+   不进 prompt、不进 verify 脚本输出。显式选择「包含密钥」导出时会写入明文并在界面给出警告。
+   README 明确写"公用电脑上请用导出+清空或浏览器无痕"。
 3. **不收集**：无埋点、无遥测、无字体/CDN 外链。`index.html` 与所有 css/js **不得出现任何 http(s) 外链资源**，
    这条由 §20 静态完整性检查强制（正则扫 `src=`/`href=`/`url(`）。
 4. **AI 数据面**：只发送当前路径 + 目标节点 + 已有子节点标题；不发送整棵树、不发送备注以外的内容。
@@ -493,10 +495,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
 | # | 状态 | 证据 |
 | --- | --- | --- |
-| 20-1 | ☑ PASS | `node --test tests/tree.test.js` 29 用例 0.15s：叶子口径进度（只有根 / 中间节点 done 但子未完成 / 全 done）、删除返回子树规模、moveNode 四种禁止、序列化往返、schemaVersion 与重复 id 拒绝 |
-| 20-2 | ☑ PASS | `tests/render.test.js` 23 用例 0.15s：x 随深度线性、父 y = 子中点、折叠子树不渲染且 `+N`、`data-id/status/depth/source`、转义、选中/命中 class、大纲与 SVG 折叠一致 |
-| 20-3 | ☑ PASS | `tests/ai.test.js` 25 用例 0.24s：围栏/散文/字符串数组/三种键名、>上限截断标 truncated、与已有子问题去重、全撞报 `empty_result`、超时 `timeout` 且 signal 真 abort |
-| 20-4 | ☑ PASS | `tests/storage.test.js` 22 用例：内存后端往返保真、坏 JSON/坏结构/更新版本一律拒绝且**不回写覆盖**、导出默认剥 key、缺 `app` 字段拒收、合并 id 冲突重发 |
+| 20-1 | ☑ PASS | `node --test tests/tree.test.js` 32 用例 0.12s：叶子口径进度（只有根 / 中间节点 done 但子未完成 / 全 done / 空树查询安全）、删除返回子树规模并清理 collapsed 残留、moveNode 四种禁止、序列化往返、schemaVersion 与重复 id 拒绝、Unicode 截断不劈代理对 |
+| 20-2 | ☑ PASS | `tests/render.test.js` 23 用例 0.11s：x 随深度线性、父 y = 子中点、折叠子树不渲染且 `+N`、`data-id/status/depth/source`、转义、选中/命中 class、大纲与 SVG 折叠一致 |
+| 20-3 | ☑ PASS | `tests/ai.test.js` 28 用例 0.28s：围栏/散文/字符串数组/三种键名、>上限截断标 truncated、与已有子问题去重（截断后仍去重）、全撞报 `empty_result`、超时覆盖响应体读取、UTF-8 真实字节数、且 signal 真 abort |
+| 20-4 | ☑ PASS | `tests/storage.test.js` 25 用例：内存后端往返保真、坏 JSON/坏结构/更新版本一律拒绝且**不回写覆盖**、导出默认剥 key、缺 `app` 字段拒收、treeCount 不一致拒收、合并 id 冲突重发、整库替换保留本机密钥 |
 | 20-5 | ☑ PASS | verify_mvp 扫描：index.html 的 2 个本地引用存在、6 个 js 模块 import 全部可解析、CSS 无 `url()`、全仓 0 个外部 http(s) 资源引用 |
 | 20-6 | ☑ PASS | 真起 `scripts/fake_llm.py` 占端口：OPTIONS 预检 204 + `Access-Control-Allow-Origin: *`；Node 真 `fetch` 经 `callLlm` 往返 46ms 解析 4 条；服务端自报收到 `Bearer sk-probe-123456` 与 `response_format`，且 prompt 里没有 key；切 6 档坏回复 → `invalid_json/empty_result/empty_result/ok/ok/http_status`；slow 档 + 300ms → `timeout` |
 | 20-6b | ☑ PASS | `scripts/llm_proxy.py` 以假服务为上游：转发 200、响应带 CORS 头、`callLlm` 经代理拿到 ≥3 条（全程未访问外网）；2026-10-18 加严：断言假服务实际收到的路径恰为 `/v1/chat/completions`（防 `/v1/v1` 回归） |
@@ -543,7 +545,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
 | 指标 | 目标 | 实测 | 结论 |
 | --- | --- | --- | --- |
-| `node --test` 全量 | < 5s | 99 用例 ≈ 0.3s | 达标 |
+| `node --test` 全量 | < 5s | 108 用例 ≈ 0.3s | 达标 |
 | core 单测冷启动 | < 1.5s | 0.14–0.28s / 文件 | 达标 |
 | 200 节点 `layoutTree` | < 8ms | 1.2–2.7ms | 达标 |
 | 500 节点 `layoutTree` | < 30ms | 1.3–1.8ms | 达标 |
@@ -607,6 +609,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 
 ---
 
+### 24.8 真机复测与硬化（2026-12-25）
+
+本机环境：Windows 11 / RTX 3090 / Node v24.19.0 / Python 3.11.9。基线 `node --test` 99 通过、`verify_mvp.py` 12 PASS / 1 SKIP / 0 FAIL；随后用 Node 脚本 + IDE 内置浏览器（真打开 `http://127.0.0.1:8100`，真点击）逐项复现并修复以下问题（共新增 9 项核心单测，108 项通过）：
+
+| 问题（均先复现） | 修复与验证 |
+| --- | --- |
+| **空库首次打开 / 删除最后一棵树时 `render()` 崩溃**：`progressOf(null)` 在 `tree.js` 抛 `TypeError`，导致删除**没有写入 localStorage**（刷新后树复活）、撤销按钮不出现、底部残留已删树的旧操作栏 | `visit`/`iterateNodes` 对空输入安全返回，`progressOf(null)` 返回 `{0,0,0}`；`renderProgress` 无树兜底；启动/导入后无效 `activeTreeId` 回退第一棵树。浏览器实测：空库启动 0 控制台错误且状态栏显示引导；删除最后一棵树后 `storedTrees=0`、出现「撤销」、旧操作栏清空；点撤销后恢复 `9/31` 与 `storedTrees=1` |
+| `removeNode` 把被删子树的 id 残留在 `collapsed` 里 | 删除时过滤整棵被删子树的 id |
+| `cleanTitle`/`truncate`/title 长度校验按 UTF-16 码元截断，可能劈开 emoji 代理对 | 统一按码点（`Array.from`）计数与截断 |
+| `parseExport` 完全不校验 `treeCount`（缺字段/写 `99` 都能导入），与 README「自描述文件」承诺不符 | 若存在 `treeCount` 必须是非负整数且等于 `library.trees.length`；缺省仍兼容（schema 中可选） |
+| `mergeLibrary(replace)` 用导出文件（默认已剥密钥）整库替换时**静默清空本机 API 密钥** | 替换时若文件 `llm.apiKey` 为空则保留本机已有密钥，`report.preservedApiKey` 标记并在 toast 提示；导入弹窗文案同步说明；重命名 id 增加碰撞重试 |
+| `callLlm` 在拿到响应头后清掉超时计时器，响应体卡死永不超时（实测 30ms 超时下 304ms 仍返回成功） | 计时器保持到 `response.text()` 完成，body 读取被 abort 映射为 `timeout`；新增回归测试 |
+| `previewRequest.bytes` 用 `string.length` 当字节数，中文 payload 少算约 3 倍（实测 543 vs 1025） | 改用 `TextEncoder` 真实 UTF-8 字节数 |
+| `parseDecomposition` 先去重后截断到 200 字，两条仅在 200 字后才不同的标题截断后变成相同标题 | 先按码点截断再去重 |
+| 预览弹窗把勾选行标题清空后点采纳：`appendChildren` 抛未捕获异常，弹窗关闭但树无变化且无提示 | 采纳时 trim 并过滤空标题；全部为空时保留树并明确提示「没有可采纳的子问题：标题不能为空，树未改动」 |
+| `state.busy` 只赋值从未被检查/禁用，连续点击「AI 分解」可并发发起多次请求，弹窗期间底部残留「正在拆解…」 | 请求中提前 return + 按钮禁用/标题提示；拿到响应后立即 `render()` 清忙碌提示；浏览器慢档实测请求期间按钮 disabled、二次点击无效 |
+| 搜索自动展开祖先时改了 `collapsed` 却没落盘 | 有折叠变化时立即 `saveNow()`；实测 localStorage 中折叠状态同步更新 |
+| README 声称导出有「显式勾选带密钥 + 界面警告」，但界面只有固定无密钥导出 | 补齐导出方式选择弹窗（不含密钥默认 / 包含密钥明文警告），复用既有 `buildExport({includeSecrets})` 与 toast 警告 |
+| `llm_proxy.py` 回环上游在系统/环境配置 `HTTP_PROXY` 时会被代理劫持（本机曾遇同类问题） | 回环上游改用 `ProxyHandler({})` 直连；`verify_mvp.py` 20-6b 新增「环境代理指向死端口时回环上游仍转发成功」回归检查，本地 HTTP 请求也绕过环境代理 |
+
+复测结果：`node --test` **108 通过**；`verify_mvp.py` **12 PASS / 1 SKIP / 0 FAIL**；真机浏览器端到端（含上述删除/撤销、AI 空标题与忙碌锁、导出选择）**0 条控制台错误**。
+
+---
+
 ## 25. 变更记录
 
 | 日期 | 内容 |
@@ -622,3 +648,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 | 2026-10-18 | 推送 GitHub：公开仓库 `IMUskyworld/learntree`；CI 首跑 6/6 全绿（windows/ubuntu × node 20/22/24）；README 加 CI 徽章 |
 | 2026-10-18 | 启用 GitHub Pages 在线演示（main 根目录 + `.nojekyll`）：https://imuskyworld.github.io/learntree/ ；README 快速开始加演示入口 |
 | 2026-10-18 | 发布 v0.1.0：附注标签 + GitHub Release（发布说明整理自本节变更记录） |
+| 2026-12-25 | 真机复测 + 硬化（§24.8）：修复空库/删除最后一棵树 `progressOf(null)` 崩溃导致删除不落盘、`treeCount` 校验、整库替换保留本机密钥、响应体超时、UTF-8 字节数、Unicode 代理对截断、截断后去重、空标题采纳、AI 忙碌锁、搜索展开落盘、导出密钥选择弹窗、回环上游代理绕过；`node --test` 108 通过，`verify_mvp.py` 12 PASS/1 SKIP/0 FAIL |

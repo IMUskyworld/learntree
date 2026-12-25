@@ -114,12 +114,14 @@ export function buildRequestBody(config, input) {
 export function previewRequest(config, input) {
   const url = completionsUrl(config.baseUrl);
   const body = buildRequestBody(config, input);
+  const serialized = JSON.stringify(body);
   return {
     method: "POST",
     url,
     headers: redactedHeaders(config),
     body,
-    bytes: JSON.stringify(body).length,
+    // Real UTF-8 byte count: JS string length undercounts CJK text by ~3x.
+    bytes: new TextEncoder().encode(serialized).length,
   };
 }
 
@@ -209,15 +211,21 @@ export function parseDecomposition(text, options = {}) {
   const items = [];
   let dropped = 0;
   for (const entry of parsed[key]) {
-    const title = squash(typeof entry === "string" ? entry : entry?.title ?? entry?.name);
-    const hint = squash(typeof entry === "object" ? entry?.hint ?? entry?.description : "");
+    // Truncate before dedupe so two entries that only differ past MAX_TITLE
+    // cannot slip in as identical-looking titles.
+    const title = Array.from(squash(typeof entry === "string" ? entry : entry?.title ?? entry?.name))
+      .slice(0, MAX_TITLE)
+      .join("");
+    const hint = Array.from(squash(typeof entry === "object" ? entry?.hint ?? entry?.description : ""))
+      .slice(0, 200)
+      .join("");
     const dedupeKey = keyOf(title);
     if (!title || !dedupeKey || seen.has(dedupeKey) || existingKeys.has(dedupeKey)) {
       dropped += 1;
       continue;
     }
     seen.add(dedupeKey);
-    items.push({ title: title.slice(0, MAX_TITLE), hint: hint.slice(0, 200) });
+    items.push({ title, hint });
   }
   if (!items.length) {
     return {
@@ -276,6 +284,10 @@ export async function callLlm(input) {
   const body = buildRequestBody(config, input);
   const controller = new AbortController();
   const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const timeoutError = () => ({
+    code: "timeout",
+    message: `请求超过 ${timeoutMs}ms 未返回（本地网络或 CORS 代理没起？）`,
+  });
   let response;
   try {
     response = await fetchImpl(url, {
@@ -290,21 +302,24 @@ export async function callLlm(input) {
     return {
       ok: false,
       items: [],
-      error: {
-        code: aborted ? "timeout" : "network",
-        message: aborted
-          ? `请求超过 ${timeoutMs}ms 未返回（本地网络或 CORS 代理没起？）`
-          : `请求发不出去：${cause?.message ?? cause}`,
-      },
+      error: aborted ? timeoutError() : { code: "network", message: `请求发不出去：${cause?.message ?? cause}` },
     };
   }
-  if (timer) clearTimeout(timer);
 
+  // Keep the timer armed until the body finishes reading: a gateway may send
+  // headers immediately and stall mid-body, which must still count as timeout.
   let text = "";
   try {
     text = await response.text();
   } catch (cause) {
-    return { ok: false, items: [], error: { code: "network", message: `读取响应失败：${cause}` } };
+    const aborted = cause?.name === "AbortError";
+    return {
+      ok: false,
+      items: [],
+      error: aborted ? timeoutError() : { code: "network", message: `读取响应失败：${cause}` },
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   if (!response.ok) {
     return {

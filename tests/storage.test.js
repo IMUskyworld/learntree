@@ -358,3 +358,52 @@ test("合并后仍能读写落盘", () => {
   const tree = again.library.trees[0];
   assert.ok(addChild(again.library.trees[0], tree.root.id, { title: "再挂一个" }, context));
 });
+
+/* ------------------------------------------------------------------ 2026-12-25 硬化回归 */
+
+test("parseExport：treeCount 与实际树数不一致或类型非法时拒收", () => {
+  const dump = buildExport(libraryWithTrees(1), { now: "2026-09-23T08:00:00.000Z" });
+  const mismatched = JSON.parse(dump.text);
+  mismatched.treeCount = 99;
+  const rejected = parseExport(JSON.stringify(mismatched));
+  assert.equal(rejected.ok, false);
+  assert.ok(rejected.errors.some((error) => error.path === "treeCount"));
+
+  const badType = JSON.parse(dump.text);
+  badType.treeCount = "1";
+  assert.equal(parseExport(JSON.stringify(badType)).ok, false);
+
+  // 缺省 treeCount 仍兼容（schema 里它是可选字段）
+  const missing = JSON.parse(dump.text);
+  delete missing.treeCount;
+  assert.equal(parseExport(JSON.stringify(missing)).ok, true);
+  assert.equal(parseExport(dump.text).ok, true);
+});
+
+test("mergeLibrary(replace)：文件未带密钥时保留本机已有 apiKey", () => {
+  const current = libraryWithTrees(1);
+  current.settings.llm = { ...current.settings.llm, enabled: true, baseUrl: "http://127.0.0.1:8931/v1", model: "fake", apiKey: "sk-local-only" };
+  const incoming = libraryWithTrees(2);
+  incoming.settings.llm = { ...incoming.settings.llm, apiKey: "" };
+  const result = mergeLibrary(current, incoming, { mode: "replace" });
+  assert.equal(result.ok, true);
+  assert.equal(result.library.settings.llm.apiKey, "sk-local-only");
+  assert.equal(result.report.preservedApiKey, true);
+
+  const withKey = structuredClone(incoming);
+  withKey.settings.llm.apiKey = "sk-from-file";
+  const replaced = mergeLibrary(current, withKey, { mode: "replace" });
+  assert.equal(replaced.library.settings.llm.apiKey, "sk-from-file");
+  assert.equal(replaced.report.preservedApiKey, false);
+});
+
+test("mergeLibrary：确定性随机源反复撞 id 时仍保证重命名唯一", () => {
+  const target = libraryWithTrees(1);
+  const incoming = libraryWithTrees(1);
+  incoming.trees[0].id = target.trees[0].id;
+  const result = mergeLibrary(target, incoming, { ctx: { rand: () => 0 } });
+  assert.equal(result.ok, true);
+  const ids = result.library.trees.map((tree) => tree.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(result.report.renamed.length, 1);
+});
