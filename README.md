@@ -80,7 +80,7 @@ Shortcuts: `/` search · `Enter` add sub-question · `Tab`/`Shift+Tab` drill dow
 | Command | Purpose |
 | --- | --- |
 | `python -m http.server 8080` | Serve the app locally |
-| `node --test` | Core unit tests (108 tests, no `npm install` needed, auto-discovers `tests/`) |
+| `node --test` | Core unit tests (111 tests, no `npm install` needed, auto-discovers `tests/`) |
 | `python scripts/fake_llm.py --port 8931` | Fake LLM (with CORS) for verification / trying out the UI |
 | `python scripts/llm_proxy.py --port 8932 --upstream <url>` | Local CORS proxy for real endpoints |
 | `python scripts/verify_mvp.py` | Verify every §20 definition-of-done item (starts real HTTP servers and sends real requests) |
